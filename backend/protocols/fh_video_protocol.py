@@ -18,14 +18,6 @@ logger = logging.getLogger(__name__)
 HEADER_LEN = 0x51
 FRAME_HEADER_SIZE = 0x2C
 FRAME_MARKERS = {0xA0, 0xA1, 0xA2, 0xA4, 0xA5}
-WIRE_COMMAND_IDS = {
-    0xFF: 0x00,  # login
-    1: 0x61,
-    7: 0x81,
-    8: 0x62,
-    9: 0x83,
-    10: 0x63,
-}
 
 
 def _aes(key):
@@ -76,13 +68,10 @@ def _fixed_ascii(value, size):
 
 def _command(opcode, username, password, param7, param8, payload=b""):
     packet = bytearray(HEADER_LEN + 1 + len(payload))
-    wire_id = WIRE_COMMAND_IDS.get(opcode, opcode)
-    packet[:5] = bytes((wire_id & 255, HEADER_LEN, 0, param7 & 255, param8 & 255))
+    packet[:5] = bytes((opcode & 255, HEADER_LEN, 0, param7 & 255, param8 & 255))
     packet[10:42] = _fixed_ascii(username, 32)
     packet[42:78] = _fixed_ascii(password, 36)
-    # NC() builds this in host little-endian order, then ConvertByteOrder83
-    # swaps the length field before placing it on the TCP wire.
-    struct.pack_into(">H", packet, 79, len(payload) + 1)
+    struct.pack_into("<H", packet, 79, len(payload) + 1)
     packet[82:] = payload
     return bytes(packet)
 
@@ -187,6 +176,8 @@ class FhVideoProtocolAdapter:
         if not executable:
             raise RuntimeError("ffmpeg is required to decode FH H.264 for TurboDrone")
         self._control_sock = socket.create_connection((self.drone_ip, self.control_port), self.timeout)
+        self._control_sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        self._control_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._control_sock.settimeout(self.timeout)
         self._control_sock.sendall(_seal(_command(0xFF, self.username, self.password, 1, 1), self.key))
         _check_reply(_recv_message(self._control_sock, self.key), 1, 1)
@@ -195,6 +186,8 @@ class FhVideoProtocolAdapter:
             self._rc_adapter.start_transport(self)
 
         self._stream_sock = socket.create_connection((self.drone_ip, self.control_port), self.timeout)
+        self._stream_sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        self._stream_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         payload = bytearray(11)
         payload[0] = self.encoder_id & 255
         payload[1] = 1

@@ -27,8 +27,8 @@ class FhProtocolTests(unittest.TestCase):
     def test_fh_command_and_frame_parser(self):
         cmd = _command(9, "user", "pass", 4, 1, b"data")
         self.assertEqual(len(cmd), 86)
-        self.assertEqual(cmd[:5], bytes((0x83, 0x51, 0, 4, 1)))
-        self.assertEqual(struct.unpack_from(">H", cmd, 79)[0], 5)
+        self.assertEqual(cmd[:5], bytes((9, 0x51, 0, 4, 1)))
+        self.assertEqual(struct.unpack_from("<H", cmd, 79)[0], 5)
 
         encoded = b"\0\0\1\xa0" + bytes(12) + struct.pack("<I", 5) + bytes(24) + b"h264!"
         parser = _FhFrames()
