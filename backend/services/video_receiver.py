@@ -135,8 +135,8 @@ class VideoReceiverService:
 
             # Wait before attempting to reconnect
             if self._running.is_set():
-                logger.debug("[VideoReceiverService] Waiting 5 seconds before reconnecting...")
-                time.sleep(5)
+                logger.debug("[VideoReceiverService] Waiting 1 second before reconnecting...")
+                time.sleep(1)
 
         logger.debug("[VideoReceiverService] Receiver loop has stopped.")
 

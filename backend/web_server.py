@@ -40,6 +40,12 @@ from protocols.x69_lg_video_protocol import X69LgVideoProtocolAdapter
 from protocols.x69_lg_rtsp_video_protocol import X69LgRtspVideoProtocolAdapter
 from protocols.x69_lg_jpeg_video_protocol import X69LgJpegVideoProtocolAdapter
 from protocols.x69_lg_video_mode import normalize_x69_video_mode
+from models.xr872_rc import XR872RcModel
+from protocols.xr872_rc_protocol_adapter import XR872RcProtocolAdapter
+from protocols.xr872_video_protocol import XR872VideoProtocolAdapter
+from models.fh_rc import FhRcModel
+from protocols.fh_rc_protocol_adapter import FhRcProtocolAdapter
+from protocols.fh_video_protocol import FhVideoProtocolAdapter
 from plugins.manager import PluginManager
 from utils.dropping_queue import DroppingQueue
 from utils.wifi_uav_variants import (
@@ -122,7 +128,7 @@ def _control_capabilities_for_drone(drone_type: str) -> dict[str, bool]:
             "speed_control": True,
         }
 
-    if drone_type in {"s2x", "wifi_cam"} or drone_type in COOINGDV_DRONE_TYPES:
+    if drone_type in {"s2x", "wifi_cam", "xr872"} or drone_type in COOINGDV_DRONE_TYPES:
         return {
             "takeoff": True,
             "land": True,
@@ -140,6 +146,16 @@ def _control_capabilities_for_drone(drone_type: str) -> dict[str, bool]:
             "camera_tilt": True,
             "camera_switch": False,
             "speed_control": True,
+        }
+
+    if drone_type == "fh":
+        return {
+            "takeoff": False,
+            "land": False,
+            "estop": False,
+            "camera_tilt": False,
+            "camera_switch": False,
+            "speed_control": False,
         }
 
     if drone_type == "debug":
@@ -423,6 +439,48 @@ async def lifespan(app: FastAPI):
                 "output_fps": x69_output_fps,
                 "debug": x69_debug,
             }
+    elif drone_type == "xr872":
+        logger.info("[main] Using XR872 UDP RC and JPEG video implementation.")
+        default_ip = "192.168.28.1"
+        default_ctrl_port = 7080
+        default_video_port = 7070
+        default_control_rate = 1000.0 / 140.0
+
+        drone_ip = os.getenv("DRONE_IP", default_ip)
+        ctrl_port = int(os.getenv("CONTROL_PORT", default_ctrl_port))
+        video_port = int(os.getenv("VIDEO_PORT", default_video_port))
+
+        model = XR872RcModel()
+        rc_proto = XR872RcProtocolAdapter(drone_ip, ctrl_port)
+        video_adapter_cls = XR872VideoProtocolAdapter
+        video_adapter_args = {
+            "drone_ip": drone_ip,
+            "control_port": ctrl_port,
+            "video_port": video_port,
+            "debug": os.getenv("XR872_VIDEO_DEBUG", "false").lower() in ("1", "true", "yes", "on"),
+        }
+    elif drone_type == "fh":
+        logger.info("[main] Using FH TCP camera and serial-over-UDP controller implementation.")
+        drone_ip = os.getenv("DRONE_IP", "172.19.10.1")
+        ctrl_port = int(os.getenv("CONTROL_PORT", 8866))
+        default_control_rate = 70.0
+        model = FhRcModel()
+        rc_proto = FhRcProtocolAdapter()
+        video_adapter_cls = FhVideoProtocolAdapter
+        video_adapter_args = {
+            "drone_ip": drone_ip,
+            "control_port": ctrl_port,
+            "username": os.getenv("FH_USERNAME", "guanxukeji"),
+            "password": os.getenv("FH_PASSWORD", "gxrdw60"),
+            "aes_key": os.getenv("FH_AES_KEY", "guanxukj@fh8620."),
+            "encoder_id": int(os.getenv("FH_ENCODER_ID", 2)),
+            "device_type": int(os.getenv("FH_DEVICE_TYPE", 9)),
+            "transport_mode": int(os.getenv("FH_TRANSPORT_MODE", 0)),
+            "timeout": float(os.getenv("FH_TIMEOUT", 5)),
+            "stream_timeout": float(os.getenv("FH_STREAM_TIMEOUT", 15)),
+            "ffmpeg": os.getenv("FFMPEG", "ffmpeg"),
+            "debug": os.getenv("FH_VIDEO_DEBUG", "false").lower() in ("1", "true", "yes", "on"),
+        }
     elif drone_type == "debug":
         logger.info("[main] Using debug drone implementation.")
         default_control_rate = 80.0
@@ -439,7 +497,7 @@ async def lifespan(app: FastAPI):
         "protocol_adapter_args": video_adapter_args,
         "frame_queue": RAW_Q,
     }
-    if drone_type in WIFI_UAV_DRONE_TYPES or drone_type == "wifi_cam":
+    if drone_type in WIFI_UAV_DRONE_TYPES or drone_type in {"wifi_cam", "fh"}:
         video_service_args["rc_adapter"] = rc_proto
     
     receiver = VideoReceiverService(**video_service_args)
@@ -505,6 +563,8 @@ async def lifespan(app: FastAPI):
         plugin_manager.stop_all()
     if flight_controller:
         flight_controller.stop()
+    if flight_controller and hasattr(flight_controller.protocol, "stop"):
+        flight_controller.protocol.stop()
     if receiver:
         receiver.stop()
     if _pump_stop:
