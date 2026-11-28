@@ -124,7 +124,7 @@ class FhRcProtocolAdapter(BaseProtocolAdapter):
 
     def send_control_packet(self, packet):
         if self.serial_sender is None:
-            raise RuntimeError("FH serial transport has not been started")
+            return
         self.serial_sender(packet)
         if self.debug_packets:
             self.packet_counter += 1
