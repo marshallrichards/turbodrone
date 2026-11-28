@@ -17,6 +17,7 @@ Nowadays, there are incredibly cheap "toy" drones available on Amazon that are b
     | Loiley         | S29           | Tested    | `s2x`      | Brushed   | Can't find link anymore | Great build quality, has servo for tilting camera (_not implemented in API yet_) |
     | Hiturbo        | S20           | Tested    | `s2x`      | Brushed   | [Amazon](https://www.amazon.com/dp/B0BBVZ849G), [Alternate Amazon Listing](https://www.amazon.com/Beginners-Foldable-Quadcopter-Gestures-Batteries/dp/B0D8LK1KJ3) | Original test platform, great build quality |
     | Loiley         | X69           | Tested  | `x69_lg`   | Brushed   | [Amazon](https://www.amazon.com/Altitude-Adjustment-Headless-Batteries-Beginner/dp/B0F8QTBGNP) | New LG/X69 app family; RC, camera tilt, and experimental FFmpeg-backed H.265 video implemented. |
+    | SkyViper       | Vista family  | Untested | `xr872` | Brushed | | XR872 RC over UDP 7080 and sequenced JPEG video over UDP 7070. |
     | FlyVista       | V88           | Tested    | `wifi_uav` | Brushed   | [Amazon](https://www.amazon.com/dp/B0D5CXY6X8) | |
     | ?              | D16/GT3/V66   | Tested    | `wifi_uav` | Brushed   | cheapest on [Aliexpress](https://www.aliexpress.us/item/3256808590663347.html), [Amazon](https://www.amazon.com/AUHIFVAX-Intelligent-Avoidance-Christmas-Thanksgiving/dp/B0FJRVH76T) | 20% smaller DJI Neo clone. Only really good for indoor flight. |
     | Several Brands | E58           | Tested    | Unknown    | Brushed   | [Amazon](https://www.amazon.com/Foldable-Quadcopter-Beginners-Batteries-Waypoints/dp/B09KV8L7WN/) | |
@@ -87,6 +88,8 @@ DRONE_TYPE=s2x
 # DRONE_TYPE=wifi_cam
 # For Loiley X69 / com.lg.drone apps:
 # DRONE_TYPE=x69_lg
+# For SkyViper Vista / XR872 based drones:
+# DRONE_TYPE=xr872
 ```
 
 `x69_lg` supports three video modes via `X69_LG_VIDEO_MODE`:
@@ -98,6 +101,10 @@ DRONE_TYPE=s2x
   (FFmpeg `q:v`: lower = sharper). Alias: `udp`.
 - **`jpeg`** (experimental): Legacy UDP JPEG on ports `7070`/`7080`; often unavailable
   on current firmware. Probe: `python turbodrone/experimental/x69/jpeg_probe.py`
+
+`xr872` defaults to drone IP `192.168.28.1`, RC and video-control UDP port `7080`,
+and local JPEG receive port `7070`. Override these with `--drone-ip`,
+`--control-port`, and `--video-port` when needed.
 
 Launch the backend: 
 ```
