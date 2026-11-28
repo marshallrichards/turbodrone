@@ -21,3 +21,6 @@ python-dotenv
 
 # YOLOv10
 ultralytics
+
+# FH AES control channel
+pycryptodome>=3.20

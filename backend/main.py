@@ -37,6 +37,9 @@ from protocols.x69_lg_video_mode import normalize_x69_video_mode
 from models.xr872_rc import XR872RcModel
 from protocols.xr872_rc_protocol_adapter import XR872RcProtocolAdapter
 from protocols.xr872_video_protocol import XR872VideoProtocolAdapter
+from models.fh_rc import FhRcModel
+from protocols.fh_rc_protocol_adapter import FhRcProtocolAdapter
+from protocols.fh_video_protocol import FhVideoProtocolAdapter
 
 from services.flight_controller import FlightController
 from services.video_receiver import VideoReceiverService
@@ -53,8 +56,8 @@ logger = logging.getLogger(__name__)
 def main():
     parser = argparse.ArgumentParser(description="Drone teleoperation interface")
     parser.add_argument("--drone-type", type=str, default="s2x",
-                        choices=["s2x", "wifi_uav", "wifi_uav_fld", "wifi_uav_uav", "cooingdv", "cooingdv_jieli", "wifi_cam", "x69_lg", "xr872"],
-                        help="Type of drone to control (s2x, wifi_uav, wifi_uav_fld, wifi_uav_uav, cooingdv, cooingdv_jieli, wifi_cam, x69_lg, or xr872, default: s2x)")
+                        choices=["s2x", "wifi_uav", "wifi_uav_fld", "wifi_uav_uav", "cooingdv", "cooingdv_jieli", "wifi_cam", "x69_lg", "xr872", "fh"],
+                        help="Type of drone to control (s2x, wifi_uav, wifi_uav_fld, wifi_uav_uav, cooingdv, cooingdv_jieli, wifi_cam, x69_lg, xr872, or fh, default: s2x)")
     parser.add_argument("--drone-ip", type=str,
                         help="Drone UDP IP address (default: s2x=172.16.10.1, wifi_uav=192.168.169.1, cooingdv=192.168.1.1, wifi_cam=192.168.4.153, x69_lg=172.16.11.1)")
     parser.add_argument("--control-port", type=int,
@@ -186,6 +189,15 @@ def main():
         drone_model = XR872RcModel()
         protocol_adapter = XR872RcProtocolAdapter(drone_ip, control_port)
         video_protocol_adapter_class = XR872VideoProtocolAdapter
+    elif args.drone_type == "fh":
+        logger.info("[main] Using FH TCP camera and serial-over-UDP controller implementation.")
+        drone_ip = args.drone_ip or os.getenv("DRONE_IP", "172.19.10.1")
+        control_port = args.control_port if args.control_port is not None else int(os.getenv("CONTROL_PORT", 8866))
+        video_port = args.video_port if args.video_port is not None else 0
+        default_rate = 70.0
+        drone_model = FhRcModel()
+        protocol_adapter = FhRcProtocolAdapter()
+        video_protocol_adapter_class = FhVideoProtocolAdapter
     else:
         # Should not happen due to choices in argparse
         logger.error("[main] Unknown drone type: %s", args.drone_type)
@@ -274,6 +286,20 @@ def main():
                 "video_port": video_port,
                 "debug": os.getenv("XR872_VIDEO_DEBUG", "false").lower() in ("1", "true", "yes", "on"),
             }
+        elif args.drone_type == "fh":
+            video_protocol_args = {
+                "drone_ip": drone_ip,
+                "control_port": control_port,
+                "username": os.getenv("FH_USERNAME", "guanxukeji"),
+                "password": os.getenv("FH_PASSWORD", "gxrdw60"),
+                "aes_key": os.getenv("FH_AES_KEY", "guanxukj@fh8620."),
+                "encoder_id": int(os.getenv("FH_ENCODER_ID", 2)),
+                "device_type": int(os.getenv("FH_DEVICE_TYPE", 9)),
+                "transport_mode": int(os.getenv("FH_TRANSPORT_MODE", 0)),
+                "timeout": float(os.getenv("FH_TIMEOUT", 5)),
+                "stream_timeout": float(os.getenv("FH_STREAM_TIMEOUT", 15)),
+                "ffmpeg": os.getenv("FFMPEG", "ffmpeg"),
+            }
         
         frame_queue = queue.Queue(maxsize=100)
         video_receiver = VideoReceiverService(
@@ -282,7 +308,7 @@ def main():
             frame_queue,
             dump_frames=args.dump_frames,
             dump_packets=args.dump_packets,
-            rc_adapter=protocol_adapter if args.drone_type in WIFI_UAV_DRONE_TYPES or args.drone_type == "wifi_cam" else None,
+            rc_adapter=protocol_adapter if args.drone_type in WIFI_UAV_DRONE_TYPES or args.drone_type in {"wifi_cam", "fh"} else None,
         )
         video_view = OpenCVVideoView(frame_queue)
         

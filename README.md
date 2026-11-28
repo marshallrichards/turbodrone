@@ -18,6 +18,7 @@ Nowadays, there are incredibly cheap "toy" drones available on Amazon that are b
     | Hiturbo        | S20           | Tested    | `s2x`      | Brushed   | [Amazon](https://www.amazon.com/dp/B0BBVZ849G), [Alternate Amazon Listing](https://www.amazon.com/Beginners-Foldable-Quadcopter-Gestures-Batteries/dp/B0D8LK1KJ3) | Original test platform, great build quality |
     | Loiley         | X69           | Tested  | `x69_lg`   | Brushed   | [Amazon](https://www.amazon.com/Altitude-Adjustment-Headless-Batteries-Beginner/dp/B0F8QTBGNP) | New LG/X69 app family; RC, camera tilt, and experimental FFmpeg-backed H.265 video implemented. |
     | SkyViper       | Vista family  | Untested | `xr872` | Brushed | | XR872 RC over UDP 7080 and sequenced JPEG video over UDP 7070. |
+    | Tercaso        | FH family     | Untested | `fh`     | Brushed | | FH TCP/H.264 camera and serial-over-UDP control path integrated. |
     | FlyVista       | V88           | Tested    | `wifi_uav` | Brushed   | [Amazon](https://www.amazon.com/dp/B0D5CXY6X8) | |
     | ?              | D16/GT3/V66   | Tested    | `wifi_uav` | Brushed   | cheapest on [Aliexpress](https://www.aliexpress.us/item/3256808590663347.html), [Amazon](https://www.amazon.com/AUHIFVAX-Intelligent-Avoidance-Christmas-Thanksgiving/dp/B0FJRVH76T) | 20% smaller DJI Neo clone. Only really good for indoor flight. |
     | Several Brands | E58           | Tested    | Unknown    | Brushed   | [Amazon](https://www.amazon.com/Foldable-Quadcopter-Beginners-Batteries-Waypoints/dp/B09KV8L7WN/) | |
@@ -90,6 +91,8 @@ DRONE_TYPE=s2x
 # DRONE_TYPE=x69_lg
 # For SkyViper Vista / XR872 based drones:
 # DRONE_TYPE=xr872
+# For FH devices using the Tercaso FH service:
+# DRONE_TYPE=fh
 ```
 
 `x69_lg` supports three video modes via `X69_LG_VIDEO_MODE`:
@@ -105,6 +108,13 @@ DRONE_TYPE=s2x
 `xr872` defaults to drone IP `192.168.28.1`, RC and video-control UDP port `7080`,
 and local JPEG receive port `7070`. Override these with `--drone-ip`,
 `--control-port`, and `--video-port` when needed.
+
+`fh` uses the portable FH client with default IP `172.19.10.1` and TCP port
+`8866`. FH video is H.264 and requires `ffmpeg` on `PATH` for TurboDrone's JPEG
+viewer. The controller opens the native FH serial-over-UDP session through the
+same authenticated TCP command channel, then sends optical-flow control packets
+to the UDP port returned by the drone. Configure credentials with
+`FH_USERNAME`, `FH_PASSWORD`, and `FH_AES_KEY`.
 
 Launch the backend: 
 ```
