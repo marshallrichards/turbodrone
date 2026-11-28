@@ -182,8 +182,11 @@ class FhVideoProtocolAdapter:
         self._control_sock.sendall(_seal(_command(0xFF, self.username, self.password, 1, 1), self.key))
         _check_reply(_recv_message(self._control_sock, self.key), 1, 1)
 
-        if self._rc_adapter is not None:
-            self._rc_adapter.start_transport(self)
+        if self._rc_adapter is not None and os.getenv("FH_ENABLE_RC", "false").lower() in ("1", "true", "yes", "on"):
+            try:
+                self._rc_adapter.start_transport(self)
+            except Exception as exc:
+                logger.warning("[fh-rc] serial transport failed to start: %s", exc)
 
         self._stream_sock = socket.create_connection((self.drone_ip, self.control_port), self.timeout)
         self._stream_sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
@@ -291,6 +294,10 @@ class FhVideoProtocolAdapter:
     def stop(self):
         self._running.clear()
         if self._control_sock:
+            try:
+                self._control_sock.settimeout(1.0)
+            except OSError:
+                pass
             if self._rc_adapter is not None:
                 try:
                     self._rc_adapter.stop_transport(self)

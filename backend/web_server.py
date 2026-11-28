@@ -150,9 +150,9 @@ def _control_capabilities_for_drone(drone_type: str) -> dict[str, bool]:
 
     if drone_type == "fh":
         return {
-            "takeoff": True,
-            "land": True,
-            "estop": True,
+            "takeoff": False,
+            "land": False,
+            "estop": False,
             "camera_tilt": False,
             "camera_switch": False,
             "speed_control": False,
