@@ -87,6 +87,11 @@ DRONE_TYPE=s2x
 # DRONE_TYPE=wifi_cam
 # For Loiley X69 / com.lg.drone apps:
 # DRONE_TYPE=x69_lg
+
+# Optional video rotation and flip for some models
+# VIDEO_ROTATION=clockwise # Accepts clockwise, half, counterclockwise, and none
+# VIDEO_FLIP=horizontal # Accepts horizontal, vertical, and none
+
 ```
 
 `x69_lg` supports three video modes via `X69_LG_VIDEO_MODE`:

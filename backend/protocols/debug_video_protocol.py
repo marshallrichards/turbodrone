@@ -8,6 +8,7 @@ from typing import Optional, List
 from models.video_frame import VideoFrame
 from protocols.base_video_protocol import BaseVideoProtocolAdapter
 from utils.dropping_queue import DroppingQueue
+from utils.video_orientation import orient_frame
 
 log = logging.getLogger(__name__)
 
@@ -17,11 +18,21 @@ class DebugVideoProtocolAdapter(BaseVideoProtocolAdapter):
     Drop-in video protocol adapter that fetches frames from the local
     webcam instead of a network socket.
     """
-    def __init__(self, camera_index: int = 0, debug: bool = False, max_queue_size=100):
+    def __init__(
+        self,
+        camera_index: int = 0,
+        debug: bool = False,
+        max_queue_size=100,
+        *,
+        rotation_code: Optional[int] = None,
+        flip_code: Optional[int] = None,
+    ):
         super().__init__(drone_ip="localhost", control_port=0, video_port=0)
 
         self.camera_index = camera_index
         self.debug = debug
+        self._rotation_code = rotation_code
+        self._flip_code = flip_code
         self._cap = None
         self._frame_id = 0
         self._running = threading.Event()
@@ -77,6 +88,7 @@ class DebugVideoProtocolAdapter(BaseVideoProtocolAdapter):
                 time.sleep(0.1)
                 continue
 
+            frame_bgr = orient_frame(frame_bgr, self._rotation_code, self._flip_code)
             ok, jpg = cv2.imencode(".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
             if not ok:
                 log.warning("[debug-video] JPEG encode failed")

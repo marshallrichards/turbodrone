@@ -20,6 +20,7 @@ from typing import Final, Optional, List
 from models.cooingdv_video_model import CooingdvVideoModel
 from models.video_frame import VideoFrame
 from protocols.base_video_protocol import BaseVideoProtocolAdapter
+from utils.video_orientation import orient_frame
 
 logger = logging.getLogger(__name__)
 
@@ -59,9 +60,13 @@ class CooingdvVideoProtocolAdapter(BaseVideoProtocolAdapter):
         video_port: int = DEFAULT_RTSP_PORT,
         *,
         debug: bool = False,
+        rotation_code: Optional[int] = None,
+        flip_code: Optional[int] = None,
     ):
         super().__init__(drone_ip, control_port, video_port)
         self.model = CooingdvVideoModel()
+        self._rotation_code = rotation_code
+        self._flip_code = flip_code
         
         self.debug = debug or logger.isEnabledFor(logging.DEBUG)
         self._dbg = logger.debug if self.debug else (lambda *a, **k: None)
@@ -226,6 +231,9 @@ class CooingdvVideoProtocolAdapter(BaseVideoProtocolAdapter):
                 
                 self._last_frame_time = time.time()
                 
+                # Correct orientation before encoding the decoded RTSP frame.
+                frame = orient_frame(frame, self._rotation_code, self._flip_code)
+
                 # Encode as JPEG (OpenCV handles BGR→YCbCr conversion internally)
                 encode_param = [int(cv2.IMWRITE_JPEG_QUALITY), 85]
                 _, jpeg_data = cv2.imencode('.jpg', frame, encode_param)

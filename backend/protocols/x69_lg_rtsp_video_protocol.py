@@ -22,6 +22,7 @@ import cv2
 from models.cooingdv_video_model import CooingdvVideoModel
 from models.video_frame import VideoFrame
 from protocols.base_video_protocol import BaseVideoProtocolAdapter
+from utils.video_orientation import orient_frame
 
 logger = logging.getLogger(__name__)
 
@@ -77,10 +78,14 @@ class X69LgRtspVideoProtocolAdapter(BaseVideoProtocolAdapter):
         rtsp_url: str | None = None,
         jpeg_quality: int | None = None,
         debug: bool = False,
+        rotation_code: int | None = None,
+        flip_code: int | None = None,
         **_: object,
     ) -> None:
         super().__init__(drone_ip, control_port, video_port)
         self.model = CooingdvVideoModel()
+        self._rotation_code = rotation_code
+        self._flip_code = flip_code
 
         path = rtsp_path or os.getenv("X69_LG_RTSP_PATH", self.RTSP_PATH)
         env_url = (rtsp_url or os.getenv("X69_LG_RTSP_URL", "").strip() or None)
@@ -195,6 +200,7 @@ class X69LgRtspVideoProtocolAdapter(BaseVideoProtocolAdapter):
                     continue
 
                 self._last_frame_time = time.time()
+                frame = orient_frame(frame, self._rotation_code, self._flip_code)
                 encode_param = [int(cv2.IMWRITE_JPEG_QUALITY), self._jpeg_quality]
                 _, jpeg_data = cv2.imencode(".jpg", frame, encode_param)
                 video_frame = self.handle_payload(jpeg_data.tobytes())
