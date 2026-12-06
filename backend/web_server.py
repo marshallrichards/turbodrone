@@ -438,6 +438,8 @@ async def lifespan(app: FastAPI):
         "protocol_adapter_class": video_adapter_cls,
         "protocol_adapter_args": video_adapter_args,
         "frame_queue": RAW_Q,
+        "video_rotation": os.getenv("VIDEO_ROTATION", "none"),
+        "video_flip": os.getenv("VIDEO_FLIP", "none"),
     }
     if drone_type in WIFI_UAV_DRONE_TYPES or drone_type == "wifi_cam":
         video_service_args["rc_adapter"] = rc_proto
