@@ -30,7 +30,10 @@ from models.cooingdv_rc import CooingdvRcModel
 from protocols.cooingdv_rc_protocol_adapter import CooingdvRcProtocolAdapter
 from protocols.cooingdv_jieli_rc_protocol_adapter import CooingdvJieliRcProtocolAdapter
 from protocols.cooingdv_jieli_video_protocol import CooingdvJieliVideoProtocolAdapter
-from protocols.cooingdv_video_protocol import CooingdvVideoProtocolAdapter
+from protocols.cooingdv_video_protocol import (
+    CooingdvVideoProtocolAdapter,
+    resolve_video_transform,
+)
 from models.wifi_cam_rc import WifiCamRcModel
 from protocols.wifi_cam_rc_protocol_adapter import WifiCamRcProtocolAdapter
 from protocols.wifi_cam_video_protocol import WifiCamVideoProtocolAdapter
@@ -335,10 +338,16 @@ async def lifespan(app: FastAPI):
         else:
             rc_proto = CooingdvRcProtocolAdapter(drone_ip, ctrl_port)
             video_adapter_cls = CooingdvVideoProtocolAdapter
+            rotation_code, flip_code = resolve_video_transform(
+                os.getenv("VIDEO_ROTATION", "none"),
+                os.getenv("VIDEO_FLIP", "none"),
+            )
             video_adapter_args = {
                 "drone_ip": drone_ip,
                 "control_port": ctrl_port,
                 "video_port": video_port,
+                "rotation_code": rotation_code,
+                "flip_code": flip_code,
             }
     elif drone_type == "wifi_cam":
         logger.info("[main] Using WiFi_CAM native UDP implementation.")
@@ -438,8 +447,6 @@ async def lifespan(app: FastAPI):
         "protocol_adapter_class": video_adapter_cls,
         "protocol_adapter_args": video_adapter_args,
         "frame_queue": RAW_Q,
-        "video_rotation": os.getenv("VIDEO_ROTATION", "none"),
-        "video_flip": os.getenv("VIDEO_FLIP", "none"),
     }
     if drone_type in WIFI_UAV_DRONE_TYPES or drone_type == "wifi_cam":
         video_service_args["rc_adapter"] = rc_proto

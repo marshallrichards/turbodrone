@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import queue
 import socket
 import threading
@@ -7,29 +5,10 @@ import time
 import os
 import logging
 
-import cv2
-import numpy as np
-
 from utils.dropping_queue import DroppingQueue
 from models.video_frame import VideoFrame
 
 logger = logging.getLogger(__name__)
-
-_ROTATION_CODES = {
-    "none": None,
-    "clockwise": cv2.ROTATE_90_CLOCKWISE,
-    "half": cv2.ROTATE_180,
-    "counterclockwise": cv2.ROTATE_90_COUNTERCLOCKWISE,
-}
-_FLIP_CODES = {"none": None, "horizontal": 1, "vertical": 0}
-
-
-def _video_transform_code(value: str, setting: str, codes: dict[str, int | None]) -> int | None:
-    normalized = value.strip().lower()
-    if normalized in codes:
-        return codes[normalized]
-    logger.warning("Invalid %s=%r. Expected %s. Using none.", setting, value, ", ".join(codes))
-    return None
 
 
 class VideoReceiverService:
@@ -48,9 +27,6 @@ class VideoReceiverService:
         dump_packets=False,
         dump_dir=None,
         rc_adapter=None,
-        *,
-        video_rotation: str = "none",
-        video_flip: str = "none",
     ):
         self.protocol_adapter_class = protocol_adapter_class
         self.protocol_adapter_args = protocol_adapter_args
@@ -58,8 +34,6 @@ class VideoReceiverService:
         self.dump_frames = dump_frames
         self.dump_packets = dump_packets
         self.rc_adapter = rc_adapter
-        self._rotation_code = _video_transform_code(video_rotation, "VIDEO_ROTATION", _ROTATION_CODES)
-        self._flip_code = _video_transform_code(video_flip, "VIDEO_FLIP", _FLIP_CODES)
 
         self.protocol = None # Will be managed in the receiver loop
 
@@ -126,9 +100,7 @@ class VideoReceiverService:
                     try:
                         frame = self.protocol.get_frame(timeout=1.0)
                         if frame:
-                            output_frame = self._transform_frame(frame)
-                            if output_frame is not None:
-                                self.frame_queue.put(output_frame)
+                            self.frame_queue.put(frame)
 
                             if self.dump_frames:
                                 frame_idx += 1
@@ -167,33 +139,6 @@ class VideoReceiverService:
                 time.sleep(5)
 
         logger.debug("[VideoReceiverService] Receiver loop has stopped.")
-
-    def _transform_frame(self, frame: VideoFrame) -> VideoFrame | None:
-        if self._rotation_code is None and self._flip_code is None:
-            return frame
-        if not isinstance(frame, VideoFrame) or frame.format not in ("jpeg", "jpg"):
-            return frame
-
-        try:
-            image = cv2.imdecode(np.frombuffer(frame.data, dtype=np.uint8), cv2.IMREAD_COLOR)
-            if image is None:
-                logger.debug("Dropping invalid JPEG frame %s", frame.frame_id)
-                return None
-            if self._rotation_code is not None:
-                image = cv2.rotate(image, self._rotation_code)
-            if self._flip_code is not None:
-                image = cv2.flip(image, self._flip_code)
-            ok, jpeg = cv2.imencode(".jpg", image)
-        except cv2.error as error:
-            logger.debug("Could not transform JPEG frame %s: %s", frame.frame_id, error)
-            return None
-        if not ok:
-            logger.debug("Could not encode transformed JPEG frame %s", frame.frame_id)
-            return None
-
-        transformed = VideoFrame(frame.frame_id, jpeg.tobytes(), frame.format, frame.timestamp)
-        transformed.height, transformed.width = image.shape[:2]
-        return transformed
 
     # ────────── frame dumping ────────── #
     def _dump_frame(self, frame: "VideoFrame | bytes | bytearray | memoryview", frame_idx: int) -> None:
