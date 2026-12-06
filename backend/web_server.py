@@ -434,16 +434,27 @@ async def lifespan(app: FastAPI):
     else:
         raise ValueError(f"Unknown drone type: {drone_type}")
 
+    video_rotation = os.getenv("VIDEO_ROTATION", "none")
+    video_flip = os.getenv("VIDEO_FLIP", "none")
     if video_adapter_cls in (
         CooingdvVideoProtocolAdapter,
         X69LgRtspVideoProtocolAdapter,
         DebugVideoProtocolAdapter,
     ):
-        rotation_code, flip_code = resolve_video_transform(
-            os.getenv("VIDEO_ROTATION", "none"),
-            os.getenv("VIDEO_FLIP", "none"),
-        )
+        rotation_code, flip_code = resolve_video_transform(video_rotation, video_flip)
         video_adapter_args.update(rotation_code=rotation_code, flip_code=flip_code)
+    else:
+        requested_transforms = [
+            f"{name}={value!r}"
+            for name, value in (("VIDEO_ROTATION", video_rotation), ("VIDEO_FLIP", video_flip))
+            if value.strip().lower() not in ("", "none")
+        ]
+        if requested_transforms:
+            logger.warning(
+                "[video] %s does not support video transforms. Ignoring %s.",
+                video_adapter_cls.__name__,
+                ", ".join(requested_transforms),
+            )
 
     # 1. Video – let the service create / recycle the adapter
     video_service_args = {
