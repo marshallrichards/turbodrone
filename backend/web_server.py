@@ -30,10 +30,7 @@ from models.cooingdv_rc import CooingdvRcModel
 from protocols.cooingdv_rc_protocol_adapter import CooingdvRcProtocolAdapter
 from protocols.cooingdv_jieli_rc_protocol_adapter import CooingdvJieliRcProtocolAdapter
 from protocols.cooingdv_jieli_video_protocol import CooingdvJieliVideoProtocolAdapter
-from protocols.cooingdv_video_protocol import (
-    CooingdvVideoProtocolAdapter,
-    resolve_video_transform,
-)
+from protocols.cooingdv_video_protocol import CooingdvVideoProtocolAdapter
 from models.wifi_cam_rc import WifiCamRcModel
 from protocols.wifi_cam_rc_protocol_adapter import WifiCamRcProtocolAdapter
 from protocols.wifi_cam_video_protocol import WifiCamVideoProtocolAdapter
@@ -45,6 +42,7 @@ from protocols.x69_lg_jpeg_video_protocol import X69LgJpegVideoProtocolAdapter
 from protocols.x69_lg_video_mode import normalize_x69_video_mode
 from plugins.manager import PluginManager
 from utils.dropping_queue import DroppingQueue
+from utils.video_orientation import resolve_video_transform
 from utils.wifi_uav_variants import (
     WIFI_UAV_DRONE_TYPES,
     resolve_wifi_uav_capabilities,
@@ -338,16 +336,10 @@ async def lifespan(app: FastAPI):
         else:
             rc_proto = CooingdvRcProtocolAdapter(drone_ip, ctrl_port)
             video_adapter_cls = CooingdvVideoProtocolAdapter
-            rotation_code, flip_code = resolve_video_transform(
-                os.getenv("VIDEO_ROTATION", "none"),
-                os.getenv("VIDEO_FLIP", "none"),
-            )
             video_adapter_args = {
                 "drone_ip": drone_ip,
                 "control_port": ctrl_port,
                 "video_port": video_port,
-                "rotation_code": rotation_code,
-                "flip_code": flip_code,
             }
     elif drone_type == "wifi_cam":
         logger.info("[main] Using WiFi_CAM native UDP implementation.")
@@ -441,6 +433,17 @@ async def lifespan(app: FastAPI):
         video_adapter_args = {"camera_index": 0, "debug": False}
     else:
         raise ValueError(f"Unknown drone type: {drone_type}")
+
+    if video_adapter_cls in (
+        CooingdvVideoProtocolAdapter,
+        X69LgRtspVideoProtocolAdapter,
+        DebugVideoProtocolAdapter,
+    ):
+        rotation_code, flip_code = resolve_video_transform(
+            os.getenv("VIDEO_ROTATION", "none"),
+            os.getenv("VIDEO_FLIP", "none"),
+        )
+        video_adapter_args.update(rotation_code=rotation_code, flip_code=flip_code)
 
     # 1. Video – let the service create / recycle the adapter
     video_service_args = {

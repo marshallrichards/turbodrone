@@ -10,8 +10,6 @@ This adapter uses OpenCV's VideoCapture to connect to the RTSP stream
 and provides frames through the standard turbodrone interface.
 """
 
-from __future__ import annotations
-
 import logging
 import cv2
 import queue
@@ -22,31 +20,9 @@ from typing import Final, Optional, List
 from models.cooingdv_video_model import CooingdvVideoModel
 from models.video_frame import VideoFrame
 from protocols.base_video_protocol import BaseVideoProtocolAdapter
+from utils.video_orientation import orient_frame
 
 logger = logging.getLogger(__name__)
-
-_ROTATION_CODES = {
-    "none": None,
-    "clockwise": cv2.ROTATE_90_CLOCKWISE,
-    "half": cv2.ROTATE_180,
-    "counterclockwise": cv2.ROTATE_90_COUNTERCLOCKWISE,
-}
-_FLIP_CODES = {"none": None, "horizontal": 1, "vertical": 0}
-
-
-def _video_transform_code(value: str, setting: str, codes: dict[str, int | None]) -> int | None:
-    normalized = value.strip().lower()
-    if normalized in codes:
-        return codes[normalized]
-    logger.warning("Invalid %s=%r. Expected %s. Using none.", setting, value, ", ".join(codes))
-    return None
-
-
-def resolve_video_transform(rotation: str, flip: str) -> tuple[int | None, int | None]:
-    return (
-        _video_transform_code(rotation, "VIDEO_ROTATION", _ROTATION_CODES),
-        _video_transform_code(flip, "VIDEO_FLIP", _FLIP_CODES),
-    )
 
 
 class CooingdvVideoProtocolAdapter(BaseVideoProtocolAdapter):
@@ -256,10 +232,7 @@ class CooingdvVideoProtocolAdapter(BaseVideoProtocolAdapter):
                 self._last_frame_time = time.time()
                 
                 # Correct orientation before encoding the decoded RTSP frame.
-                if self._rotation_code is not None:
-                    frame = cv2.rotate(frame, self._rotation_code)
-                if self._flip_code is not None:
-                    frame = cv2.flip(frame, self._flip_code)
+                frame = orient_frame(frame, self._rotation_code, self._flip_code)
 
                 # Encode as JPEG (OpenCV handles BGR→YCbCr conversion internally)
                 encode_param = [int(cv2.IMWRITE_JPEG_QUALITY), 85]
