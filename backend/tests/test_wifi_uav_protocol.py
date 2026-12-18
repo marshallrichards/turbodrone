@@ -97,6 +97,49 @@ class WifiUavRcProtocolTests(unittest.TestCase):
         self.assertEqual(first[82:87], bytes([0x32, 0x4B, 0x14, 0x2D, 0]))
         self.assertEqual(adapter.current_user_command(), (3, second[18:26]))
 
+    def test_short_command_holds_gyro_calibration_for_two_seconds(self):
+        from unittest import mock
+        import protocols.wifi_uav_rc_protocol_adapter as mod
+
+        adapter = self._adapter()
+        adapter._short_cmd = True
+        adapter._short_hold_until = {}
+        model = WifiUavRcModel()
+        model.calibrate_gyro()
+        flags = lambda pkt: pkt[23]
+        with mock.patch.object(mod.time, "monotonic", return_value=100.0):
+            self.assertEqual(flags(adapter.build_control_packet(model)) & 0x80, 0x80)
+        with mock.patch.object(mod.time, "monotonic", return_value=101.5):  # past the 1 s takeoff hold
+            self.assertEqual(flags(adapter.build_control_packet(model)) & 0x80, 0x80)
+        with mock.patch.object(mod.time, "monotonic", return_value=102.1):
+            self.assertEqual(flags(adapter.build_control_packet(model)) & 0x80, 0)
+
+    def test_short_command_applies_trim_and_reads_it_safely(self):
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"WIFI_UAV_TRIM_ROLL": "-6", "WIFI_UAV_TRIM_PITCH": "99"}):
+            self.assertEqual(WifiUavRcProtocolAdapter._read_trim("WIFI_UAV_TRIM_ROLL"), -6)
+            self.assertEqual(WifiUavRcProtocolAdapter._read_trim("WIFI_UAV_TRIM_PITCH"), 40)
+        with mock.patch.dict(os.environ, {"WIFI_UAV_TRIM_ROLL": "left"}):
+            self.assertEqual(WifiUavRcProtocolAdapter._read_trim("WIFI_UAV_TRIM_ROLL"), 0)
+
+        adapter = self._adapter()
+        adapter._short_cmd = True
+        adapter._short_hold_until = {}
+        adapter._trim_roll, adapter._trim_pitch = -6, 5
+        cmd = adapter.build_control_packet(WifiUavRcModel())[18:26]
+        self.assertEqual((cmd[1], cmd[2]), (128 - 6, 128 + 5))
+        self.assertEqual(cmd[6], cmd[1] ^ cmd[2] ^ cmd[3] ^ cmd[4] ^ cmd[5])
+
+    def test_set_trim_clamps_and_changes_live_command(self):
+        adapter = self._adapter()
+        adapter._short_cmd = True
+        adapter._short_hold_until = {}
+        self.assertEqual(adapter.set_trim(-3, 99), {"roll": -3, "pitch": 40})
+        cmd = adapter.build_control_packet(WifiUavRcModel())[18:26]
+        self.assertEqual((cmd[1], cmd[2]), (125, 168))
+
     def test_video_acks_carry_rc_short_command_and_seq(self):
         from protocols.wifi_uav_video_protocol import WifiUavVideoProtocolAdapter
 

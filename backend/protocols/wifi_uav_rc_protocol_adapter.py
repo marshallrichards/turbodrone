@@ -77,6 +77,9 @@ class WifiUavRcProtocolAdapter(BaseProtocolAdapter):
         # RC FPV (com.cooingdv.rcfpv) BL60x drones want the short 8-byte
         # command `66 R P T Y flags xor 99`, with one-key flags held ~1 s.
         self._short_cmd = os.getenv("WIFI_UAV_RC_SHAPE", "").strip().lower() == "short"
+        # Trim in stick units (center 128): + = right / forward. Cancels a steady hover drift.
+        self._trim_roll = self._read_trim("WIFI_UAV_TRIM_ROLL")
+        self._trim_pitch = self._read_trim("WIFI_UAV_TRIM_PITCH")
         self._short_hold_until: dict[int, float] = {}
 
     def set_socket(self, sock: socket.socket) -> None:
@@ -258,6 +261,7 @@ class WifiUavRcProtocolAdapter(BaseProtocolAdapter):
     SHORT_FLAG_HEADLESS = 0x10
     SHORT_FLAG_GYRO = 0x80
     _SHORT_HOLD_S: Final = 1.0  # the app keeps takeoff/land set for 1000 ms
+    _SHORT_GYRO_HOLD_S: Final = 2.0  # FlyController.setGyroCorrection keeps 0x80 for 2000 ms
     # UAV.picData sends {100} once, on the first video frame.
     _SHORT_HELLO: Final = bytes([0x64])
 
@@ -290,28 +294,60 @@ class WifiUavRcProtocolAdapter(BaseProtocolAdapter):
         speed_index = max(0, min(3, int(getattr(drone_model, "speed_index", 2))))
         now = time.monotonic()
         pressed = []
-        for wanted, bit, name in ((drone_model.takeoff_flag, self.SHORT_FLAG_TAKEOFF, "takeoff"),
-                                  (drone_model.land_flag, self.SHORT_FLAG_LAND, "land"),
-                                  (drone_model.stop_flag, self.SHORT_FLAG_STOP, "stop")):
+        for wanted, bit, name, hold in (
+                (drone_model.takeoff_flag, self.SHORT_FLAG_TAKEOFF, "takeoff", self._SHORT_HOLD_S),
+                (drone_model.land_flag, self.SHORT_FLAG_LAND, "land", self._SHORT_HOLD_S),
+                (drone_model.stop_flag, self.SHORT_FLAG_STOP, "stop", self._SHORT_HOLD_S),
+                (drone_model.calibration_flag, self.SHORT_FLAG_GYRO, "calibrate", self._SHORT_GYRO_HOLD_S)):
             if wanted:
-                self._short_hold_until[bit] = now + self._SHORT_HOLD_S
+                self._short_hold_until[bit] = now + hold
                 pressed.append(name)
         flags = sum(bit for bit, until in self._short_hold_until.items() if until > now)
         if drone_model.headless_flag:
             flags |= self.SHORT_FLAG_HEADLESS
-        if drone_model.calibration_flag:
-            flags |= self.SHORT_FLAG_GYRO
 
         roll, pitch, throttle, yaw = (
             max(1, self._apply_speed_scale(v, s)) for v, s in (
                 (drone_model.roll, speed_index), (drone_model.pitch, speed_index),
                 (drone_model.throttle, 2), (drone_model.yaw, speed_index)))
+        roll = max(1, min(255, roll + getattr(self, "_trim_roll", 0)))
+        pitch = max(1, min(255, pitch + getattr(self, "_trim_pitch", 0)))
         checksum = roll ^ pitch ^ throttle ^ yaw ^ flags
         cmd = bytes([0x66, roll, pitch, throttle, yaw, flags, checksum, 0x99])
         self._last_command = flags
         if pressed:  # once per click, not once per packet of the 1 s hold
             print(f"[wifi-uav short] {'+'.join(pressed)} sent: {cmd.hex(' ')}", flush=True)
         return cmd
+
+    TRIM_LIMIT: Final = 40
+
+    def get_trim(self) -> dict[str, int]:
+        return {"roll": getattr(self, "_trim_roll", 0), "pitch": getattr(self, "_trim_pitch", 0)}
+
+    def set_trim(self, roll: int, pitch: int) -> dict[str, int]:
+        """Set live trim (stick units, + = right / forward), clamped to +/-TRIM_LIMIT."""
+        lim = self.TRIM_LIMIT
+        self._trim_roll = max(-lim, min(lim, int(roll)))
+        self._trim_pitch = max(-lim, min(lim, int(pitch)))
+        print(f"[wifi-uav] trim set roll={self._trim_roll} pitch={self._trim_pitch}", flush=True)
+        return self.get_trim()
+
+    @staticmethod
+    def _read_trim(name: str, limit: int = 40) -> int:
+        """Read an integer trim from the environment, clamped to +/-limit."""
+        raw = os.getenv(name, "").strip()
+        if not raw:
+            return 0
+        try:
+            value = int(raw)
+        except ValueError:
+            print(f"[wifi-uav] ignoring {name}={raw!r}: not a whole number", flush=True)
+            return 0
+        clamped = max(-limit, min(limit, value))
+        if clamped != value:
+            print(f"[wifi-uav] {name}={value} clamped to {clamped}", flush=True)
+        print(f"[wifi-uav] trim {name}={clamped}", flush=True)
+        return clamped
 
     def _apply_speed_scale(self, value: float, speed_index: int) -> int:
         """Scale a raw model axis around its center using the app's speed table."""

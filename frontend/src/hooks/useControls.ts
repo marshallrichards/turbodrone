@@ -18,6 +18,8 @@ export interface CommandCapabilities {
   camera_tilt: boolean;
   camera_switch: boolean;
   speed_control: boolean;
+  calibrate: boolean;
+  trim: boolean;
 }
 
 export type SpeedTier = 0 | 1 | 2;
@@ -72,6 +74,8 @@ export function useControls() {
     camera_tilt: false,
     camera_switch: false,
     speed_control: false,
+    calibrate: false,
+    trim: false,
   });
   const [speedTier, setSpeedTierSt] = useState<SpeedTier>(2);
   const [cameraTiltDirection, setCameraTiltDirectionSt] = useState<CameraTiltDirection>(0);
@@ -103,6 +107,8 @@ export function useControls() {
           camera_tilt: Boolean(data?.commands?.camera_tilt),
           camera_switch: Boolean(data?.commands?.camera_switch),
           speed_control: Boolean(data?.commands?.speed_control),
+          calibrate: Boolean(data?.commands?.calibrate),
+          trim: Boolean(data?.commands?.trim),
         });
       } catch {
         // Keep optimistic defaults when the backend is temporarily unavailable.
@@ -376,6 +382,9 @@ export function useControls() {
   const takeOff = () => sendCommand("takeoff");
   const land    = () => sendCommand("land");
   const emergencyStop = () => sendCommand("estop");
+  const calibrate = () => {
+    if (window.confirm("Gyro calibrate: drone on a flat floor, motors OFF?")) sendCommand("calibrate");
+  };
   const setSpeedIndex = useCallback((speedIndex: number) => {
     sendCommand("set_speed_index", { speed_index: speedIndex });
   }, []);
@@ -403,6 +412,7 @@ export function useControls() {
     takeOff,
     land,
     emergencyStop,
+    calibrate,
     setSpeedIndex,
     speedTier,
     setSpeedTier,

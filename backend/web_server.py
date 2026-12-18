@@ -7,7 +7,11 @@ from typing import Any, Optional
 import logging
 import os
 
+from pathlib import Path
+
+import dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.websockets import WebSocketState
 from utils.logging_config import bootstrap_runtime, configure_logging
@@ -120,6 +124,8 @@ def _control_capabilities_for_drone(drone_type: str) -> dict[str, bool]:
             "camera_tilt": wifi_uav_capabilities.supports_camera_tilt,
             "camera_switch": wifi_uav_capabilities.supports_camera_switch,
             "speed_control": True,
+            "calibrate": True,
+            "trim": True,
         }
 
     if drone_type in {"s2x", "wifi_cam"} or drone_type in COOINGDV_DRONE_TYPES:
@@ -548,6 +554,36 @@ async def get_capabilities():
     }
 
 
+class TrimRequest(BaseModel):
+    roll: int
+    pitch: int
+
+
+def _trim_adapter():
+    proto = getattr(flight_controller, "protocol", None)
+    if not hasattr(proto, "set_trim"):
+        raise HTTPException(status_code=404, detail="Trim is not supported for this drone")
+    return proto
+
+
+@app.get("/trim")
+async def get_trim():
+    return _trim_adapter().get_trim()
+
+
+@app.post("/trim")
+async def set_trim(req: TrimRequest):
+    trim = _trim_adapter().set_trim(req.roll, req.pitch)
+    env_path = Path(__file__).with_name(".env")  # keep the value for the next start
+    try:
+        env_path.touch(exist_ok=True)
+        dotenv.set_key(env_path, "WIFI_UAV_TRIM_ROLL", str(trim["roll"]), quote_mode="never")
+        dotenv.set_key(env_path, "WIFI_UAV_TRIM_PITCH", str(trim["pitch"]), quote_mode="never")
+    except OSError as e:
+        logger.warning("Could not save trim to %s: %s", env_path, e)
+    return trim
+
+
 @app.get("/plugins")
 async def get_plugins():
     if not PLUGINS_ENABLED:
@@ -671,6 +707,11 @@ async def ws_endpoint(websocket: WebSocket) -> None:
             elif msg_type == "land":
                 try:
                     flight_controller.model.land()
+                except Exception:
+                    pass
+            elif msg_type == "calibrate":
+                try:
+                    flight_controller.model.calibrate_gyro()
                 except Exception:
                     pass
             elif msg_type in ("estop", "emergency_stop"):
