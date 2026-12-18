@@ -1,8 +1,11 @@
+import os
 import socket
+import time
 from typing import Final, List, Optional
 
 from protocols.base_protocol_adapter import BaseProtocolAdapter
 from models.wifi_uav_rc import WifiUavRcModel
+from utils.wifi_uav_packets import build_native_ack_packet, build_tc_ack_packet
 from utils.wifi_uav_variants import get_wifi_uav_capabilities
 
 
@@ -71,6 +74,11 @@ class WifiUavRcProtocolAdapter(BaseProtocolAdapter):
         self._ctr2 = 0x0001
         self._ctr3 = 0x0002
 
+        # RC FPV (com.cooingdv.rcfpv) BL60x drones want the short 8-byte
+        # command `66 R P T Y flags xor 99`, with one-key flags held ~1 s.
+        self._short_cmd = os.getenv("WIFI_UAV_RC_SHAPE", "").strip().lower() == "short"
+        self._short_hold_until: dict[int, float] = {}
+
     def set_socket(self, sock: socket.socket) -> None:
         """Use an externally managed socket instead of the internal one."""
         # Don't close the old socket if it was created here
@@ -92,6 +100,8 @@ class WifiUavRcProtocolAdapter(BaseProtocolAdapter):
     # BaseProtocolAdapter
     # ------------------------------------------------------------------ #
     def build_control_packet(self, drone_model: WifiUavRcModel) -> bytes:  # type: ignore[override]
+        if getattr(self, "_short_cmd", False):
+            return self._build_short_packet(drone_model)
         # ----- counters -------------------------------------------------
         c1 = self._ctr1.to_bytes(2, "little")
         c2 = self._ctr2.to_bytes(2, "little")
@@ -240,6 +250,68 @@ class WifiUavRcProtocolAdapter(BaseProtocolAdapter):
         if self.capabilities.transport == "uav_dual_port":
             return (control_port, control_port + 1)
         return (control_port,)
+
+    # Short-command flag bits, from RC FPV FlyController.FlyControlTask.
+    SHORT_FLAG_TAKEOFF = 0x01
+    SHORT_FLAG_LAND = 0x02
+    SHORT_FLAG_STOP = 0x04
+    SHORT_FLAG_HEADLESS = 0x10
+    SHORT_FLAG_GYRO = 0x80
+    _SHORT_HOLD_S: Final = 1.0  # the app keeps takeoff/land set for 1000 ms
+    # UAV.picData sends {100} once, on the first video frame.
+    _SHORT_HELLO: Final = bytes([0x64])
+
+    # The native lib keeps ONE user message (seq, bytes) and embeds it in every
+    # ACK it sends; the video adapter reads it via current_user_command().
+    def current_user_command(self) -> Optional[tuple[int, bytes]]:
+        return getattr(self, "_short_current", None)
+
+    def request_hello(self) -> None:
+        """Queue the one-time 0x64 hello; called by the video adapter on its first frame."""
+        self._short_hello_pending = True
+
+    def _build_short_packet(self, drone_model: WifiUavRcModel) -> bytes:
+        if getattr(self, "_short_hello_pending", False):
+            self._short_hello_pending = False
+            cmd = self._SHORT_HELLO
+            print("[wifi-uav short] hello sent: 64", flush=True)
+        else:
+            cmd = self._short_command(drone_model)
+        seq = (getattr(self, "_short_seq", 0) + 1) & 0xFFFFFFFF
+        self._short_seq = seq
+        self._short_current = (seq, cmd)
+        drone_model.takeoff_flag = drone_model.land_flag = drone_model.stop_flag = False
+        drone_model.calibration_flag = False
+        if getattr(self, "_tc_mode", False):  # set by the video adapter from camera status bytes
+            return build_tc_ack_packet(seq, [], cmd)
+        return build_native_ack_packet(seq, [], cmd)
+
+    def _short_command(self, drone_model: WifiUavRcModel) -> bytes:
+        speed_index = max(0, min(3, int(getattr(drone_model, "speed_index", 2))))
+        now = time.monotonic()
+        pressed = []
+        for wanted, bit, name in ((drone_model.takeoff_flag, self.SHORT_FLAG_TAKEOFF, "takeoff"),
+                                  (drone_model.land_flag, self.SHORT_FLAG_LAND, "land"),
+                                  (drone_model.stop_flag, self.SHORT_FLAG_STOP, "stop")):
+            if wanted:
+                self._short_hold_until[bit] = now + self._SHORT_HOLD_S
+                pressed.append(name)
+        flags = sum(bit for bit, until in self._short_hold_until.items() if until > now)
+        if drone_model.headless_flag:
+            flags |= self.SHORT_FLAG_HEADLESS
+        if drone_model.calibration_flag:
+            flags |= self.SHORT_FLAG_GYRO
+
+        roll, pitch, throttle, yaw = (
+            max(1, self._apply_speed_scale(v, s)) for v, s in (
+                (drone_model.roll, speed_index), (drone_model.pitch, speed_index),
+                (drone_model.throttle, 2), (drone_model.yaw, speed_index)))
+        checksum = roll ^ pitch ^ throttle ^ yaw ^ flags
+        cmd = bytes([0x66, roll, pitch, throttle, yaw, flags, checksum, 0x99])
+        self._last_command = flags
+        if pressed:  # once per click, not once per packet of the 1 s hold
+            print(f"[wifi-uav short] {'+'.join(pressed)} sent: {cmd.hex(' ')}", flush=True)
+        return cmd
 
     def _apply_speed_scale(self, value: float, speed_index: int) -> int:
         """Scale a raw model axis around its center using the app's speed table."""

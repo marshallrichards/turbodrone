@@ -1,3 +1,4 @@
+import os
 import logging
 import socket
 import queue
@@ -11,6 +12,8 @@ from utils.wifi_uav_ack_state import WifiUavAckState
 from utils.wifi_uav_packets import (
     START_STREAM,
     build_native_ack_packet,
+    build_tc_ack_packet,
+    build_tc_ctlmsg_ack,
 )
 from utils.wifi_uav_jpeg import generate_jpeg_headers, EOI
 from utils.wifi_uav_variants import get_wifi_uav_capabilities
@@ -83,6 +86,7 @@ class WifiUavVideoProtocolAdapter(BaseVideoProtocolAdapter):
         self._last_req_ts = time.time()
         self._last_rx_ts = time.time()
         self._stream_started = False
+        self._tc_mode: Optional[bool] = None  # decided from camera status bytes 52/53 of the first fragment
         self._started_once = False
         self._logged_initial_timeout = False
 
@@ -140,6 +144,15 @@ class WifiUavVideoProtocolAdapter(BaseVideoProtocolAdapter):
         bytes 36..39  : fragment count
         bytes 56+     : JPEG payload
         """
+        if len(payload) >= 8 and payload[0] == 0x93 and payload[1] == 0x04:
+            if getattr(self, "_tc_mode", None):  # TC acks every drone control/status message
+                seq = int.from_bytes(payload[4:8], "little")
+                for port in self._target_ports:
+                    self._safe_sendto(build_tc_ctlmsg_ack(seq), port, f"CTL_ACK seq={seq}")
+            return None
+        if getattr(self, "_tc_mode", None) is None and len(payload) >= 56 and payload[:2] == b"\x93\x01":
+            self._set_tc_mode(not (payload[52] == 1 and payload[53] == 1), payload[52:54])
+
         parsed = self._parse_fragment_header(payload)
         if parsed is None:
             return None
@@ -186,6 +199,8 @@ class WifiUavVideoProtocolAdapter(BaseVideoProtocolAdapter):
         frame = VideoFrame(frame_id=frame_id, data=jpeg)
 
         self.frames_ok += 1
+        if self.frames_ok == 1 and hasattr(getattr(self, "_rc_adapter", None), "request_hello"):
+            self._rc_adapter.request_hello()  # native UAV.picData sends {100} on the first frame
 
         # ── was this frame finished thanks to a retry? ───────────
         if self._had_retry:
@@ -221,11 +236,35 @@ class WifiUavVideoProtocolAdapter(BaseVideoProtocolAdapter):
             except Exception:
                 pass
             self._warmup_stop.wait(0.2)
+    def _set_tc_mode(self, tc: bool, status: bytes) -> None:
+        # Same rule as GL handle_mcu_msg_frag(): camera status != 01 01 -> device type 10 (TC library).
+        forced = os.getenv("WIFI_UAV_ACK", "").strip().lower()
+        if forced in ("tc", "gl"):
+            tc = forced == "tc"
+        self._tc_mode = tc
+        rc = getattr(self, "_rc_adapter", None)
+        if rc is not None:
+            rc._tc_mode = tc
+        print(f"[wifi-uav] camera status bytes 52/53 = {status.hex(' ')} -> {'TC' if tc else 'GL'} ack format"
+              + (f" (forced by WIFI_UAV_ACK={forced})" if forced in ('tc', 'gl') else ""), flush=True)
+
     def _send_frame_request(self, frame_id: int) -> None:
         command_seq = frame_id & 0xFFFFFFFF
+        command_kw = {}
+        # Short-command RC (RC FPV drones): carry the RC adapter's latest user
+        # message and its own seq, like native build_send_ack(), not a neutral one.
+        current = getattr(getattr(self, "_rc_adapter", None), "current_user_command", lambda: None)()
+        if current is not None:
+            command_seq, command_kw["command"] = current
 
-        rqst_a = build_native_ack_packet(command_seq, [])
-        rqst_b = build_native_ack_packet(command_seq, self._build_ack_slots(frame_id))
+        build = build_native_ack_packet
+        if getattr(self, "_tc_mode", None):
+            # TC firmware: 8-byte command field; native leaves seq 0 until a command exists.
+            build = build_tc_ack_packet
+            if current is None or len(current[1]) > 8:
+                command_seq, command_kw = 0, {}
+        rqst_a = build(command_seq, [], **command_kw)
+        rqst_b = build(command_seq, self._build_ack_slots(frame_id), **command_kw)
 
         for port in self._target_ports:
             self._safe_sendto(rqst_a, port, f"REQ_A frame={frame_id}")
@@ -294,6 +333,9 @@ class WifiUavVideoProtocolAdapter(BaseVideoProtocolAdapter):
 
     def set_rc_adapter(self, rc_adapter) -> None:
         """Provide the RC adapter with our shared UDP socket."""
+        self._rc_adapter = rc_adapter
+        if getattr(self, "_tc_mode", None) is not None:
+            rc_adapter._tc_mode = self._tc_mode
         try:
             rc_adapter.set_socket(self._sock)
             self._dbg("[wifi-uav] RC adapter socket shared")
