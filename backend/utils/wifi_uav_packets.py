@@ -112,3 +112,42 @@ def build_native_ack_packet(
         packet += slot
     packet[2:4] = len(packet).to_bytes(2, "little")
     return bytes(packet)
+
+
+def build_tc_ack_packet(
+    command_seq: int,
+    ack_slots: list[bytes],
+    command: bytes = b"",
+    quality_params: bytes = DEFAULT_QUALITY_PARAMS,
+) -> bytes:
+    """
+    Build the TC-firmware ACK/request packet (RC FPV `libuav_tc.so` build_send_ack()).
+
+    Same outer header as the GL packet, but the command is a fixed 8-byte field at
+    offset 16 with no length prefix, quality sits at 24..28 and ACK slots start at 32:
+
+      ef 02 <len:u16> 02 02 00 01 <count> 00 00 00 <seq:u32> <cmd:8> <quality:5> 00 00 00 <slots>
+    """
+    if len(command) > 8:
+        raise ValueError("TC command payload must be <= 8 bytes")
+    if len(quality_params) != 5:
+        raise ValueError("WiFi-UAV quality params must be exactly 5 bytes")
+
+    packet = bytearray()
+    packet += b"\xef\x02\x00\x00"
+    packet += b"\x02\x02\x00\x01"
+    packet += bytes([len(ack_slots) & 0xFF])
+    packet += b"\x00\x00\x00"
+    packet += (command_seq & 0xFFFFFFFF).to_bytes(4, "little")
+    packet += command.ljust(8, b"\x00")
+    packet += quality_params
+    packet += b"\x00\x00\x00"
+    for slot in ack_slots:
+        packet += slot
+    packet[2:4] = len(packet).to_bytes(2, "little")
+    return bytes(packet)
+
+
+def build_tc_ctlmsg_ack(seq: int) -> bytes:
+    """TC answers every drone control/status message (type 0x04) with `ef 08 08 00 <seq:u32>`."""
+    return b"\xef\x08\x08\x00" + (seq & 0xFFFFFFFF).to_bytes(4, "little")

@@ -69,6 +69,10 @@ class WifiUavRcModel(BaseRCModel):
         """Immediate motor stop, distinct from the normal land action."""
         self.stop_flag = True
 
+    def calibrate_gyro(self):
+        """Gyro calibration. Drone must sit on a flat surface with motors off."""
+        self.calibration_flag = True
+
     def flip(self):
         """Request a flip / roll action when supported by the active variant."""
         self.flip_flag = True

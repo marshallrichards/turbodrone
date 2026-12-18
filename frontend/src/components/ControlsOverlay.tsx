@@ -3,6 +3,7 @@ import type { Axes, CameraTiltDirection, CommandCapabilities, SpeedTier } from "
 import CommandButtons from "./CommandButtons";
 import SpeedControl from "./SpeedControl";
 import CameraTiltControl from "./CameraTiltControl";
+import TrimControl from "./TrimControl";
 
 interface ControlsOverlayProps {
   axes: Axes;
@@ -13,6 +14,7 @@ interface ControlsOverlayProps {
   onTakeoff: () => void;
   onLand: () => void;
   onEstop: () => void;
+  onCalibrate: () => void;
   onSpeedChange: (tier: SpeedTier) => void;
   onCameraTiltChange: (direction: CameraTiltDirection) => void;
 }
@@ -26,6 +28,7 @@ export default function ControlsOverlay({
   onTakeoff,
   onLand,
   onEstop,
+  onCalibrate,
   onSpeedChange,
   onCameraTiltChange,
 }: ControlsOverlayProps) {
@@ -60,6 +63,7 @@ export default function ControlsOverlay({
           onTakeoff={onTakeoff}
           onLand={onLand}
           onEstop={onEstop}
+          onCalibrate={onCalibrate}
         />
 
         {commandCapabilities.speed_control && (
@@ -69,6 +73,8 @@ export default function ControlsOverlay({
             onChange={onSpeedChange}
           />
         )}
+
+        {commandCapabilities.trim && <TrimControl />}
 
         {commandCapabilities.camera_tilt && (
           <CameraTiltControl
